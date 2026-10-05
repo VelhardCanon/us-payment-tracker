@@ -117,7 +117,7 @@ const usPayment = (() => {
       }
       const payment = student.payments[month];
       if (payment) {
-        if (payment.xoutstanding > 0) streak += 1;
+        if (payment.monthly_outstanding > 0) streak += 1;
         else streak = 0;
       }
     }
@@ -311,8 +311,8 @@ const usPayment = (() => {
       monthlyPeriod: findColumn("monthly_period"),
       fee: findColumn("xfee"),
       paymentAmount: findColumn("payment_amount"),
-      used: findColumn("xused"),
-      outstanding: findColumn("xoutstanding"),
+      used: findColumn("allocated_amount", "xused"),
+      outstanding: findColumn("monthly_outstanding", "xoutstanding"),
       studentName: findColumn("student_name"),
       orgCode: findColumn("organization_code", "org_code"),
       classroom: findColumn("classroom_description", "classroom"),
@@ -331,11 +331,11 @@ const usPayment = (() => {
           monthly_period: String(row[indexes.monthlyPeriod] || "").trim(),
           xfee: Number(row[indexes.fee]) || 0,
           payment_amount: Number(row[indexes.paymentAmount]) || 0,
-          xused: Number(row[indexes.used]) || 0,
-          xoutstanding: Number(row[indexes.outstanding]) || 0,
+          allocated_amount: Number(row[indexes.used]) || 0,
+          monthly_outstanding: Number(row[indexes.outstanding]) || 0,
           student_name: row[indexes.studentName] || "",
-          org_code: row[indexes.orgCode] || "",
-          classroom: row[indexes.classroom] || "",
+          organization_code: row[indexes.orgCode] || "",
+          classroom_description: row[indexes.classroom] || "",
           payment_date: indexes.paymentDate >= 0 ? String(row[indexes.paymentDate] || "").trim() : "",
           payment_description: indexes.description >= 0 ? String(row[indexes.description] || "").trim() : ""
         })
@@ -354,11 +354,11 @@ const usPayment = (() => {
       monthly_period: payment.monthly_period || "",
       xfee: Number(payment.xfee) || 0,
       payment_amount: Number(payment.payment_amount) || 0,
-      xused: Number(payment.xused) || 0,
-      xoutstanding: Number(payment.xoutstanding) || 0,
+      allocated_amount: Number(payment.allocated_amount ?? payment.xused) || 0,
+      monthly_outstanding: Number(payment.monthly_outstanding ?? payment.xoutstanding) || 0,
       student_name: payment.student_name || "",
-      org_code: payment.org_code || "",
-      classroom: payment.classroom || "",
+      organization_code: payment.organization_code ?? payment.org_code ?? "",
+      classroom_description: payment.classroom_description ?? payment.classroom ?? "",
       payment_date: payment.payment_date || "",
       payment_description: payment.payment_description || "",
       created_at: payment.created_at || null
@@ -490,8 +490,8 @@ const usPayment = (() => {
         if (query && !haystack.includes(query)) return false;
         if (grade && String(student.class).split("-")[0] !== grade) return false;
         if (classFilter && student.class !== classFilter) return false;
-        if (status === "outstanding") return visibleMonths.some((month) => !student.payments[month] || student.payments[month].xoutstanding > 0);
-        if (status === "paid") return visibleMonths.every((month) => student.payments[month] && student.payments[month].xoutstanding === 0);
+        if (status === "outstanding") return visibleMonths.some((month) => !student.payments[month] || student.payments[month].monthly_outstanding > 0);
+        if (status === "paid") return visibleMonths.every((month) => student.payments[month] && student.payments[month].monthly_outstanding === 0);
         return true;
       })
       .sort((a, b) => sortClasses(a.class, b.class) || a.name.localeCompare(b.name));
@@ -534,7 +534,7 @@ const usPayment = (() => {
             const denda = calcDenda(overdue);
             const totalOutstanding = allMonths
               .filter((month) => month <= currentMonth)
-              .reduce((total, month) => total + (student.payments[month] ? student.payments[month].xoutstanding : 0), 0);
+              .reduce((total, month) => total + (student.payments[month] ? student.payments[month].monthly_outstanding : 0), 0);
             const ketCell = hasKet ? `<td class="col-ket">${student.ket || "-"}</td>` : "";
             const monthCells = visibleMonths
               .map((month) => {
@@ -590,8 +590,8 @@ const usPayment = (() => {
 
   function getPaymentStatus(payment) {
     if (!payment) return { label: "Unpaid", className: "unpaid" };
-    if (payment.xoutstanding === 0) return { label: "Paid", className: "paid" };
-    if (payment.xused > 0 || payment.payment_amount > 0) return { label: "Partial", className: "partial" };
+    if (payment.monthly_outstanding === 0) return { label: "Paid", className: "paid" };
+    if (payment.allocated_amount > 0 || payment.payment_amount > 0) return { label: "Partial", className: "partial" };
     return { label: "Unpaid", className: "unpaid" };
   }
 
@@ -610,7 +610,7 @@ const usPayment = (() => {
     return rows.reduce(
       (stats, student) => {
         const payment = student.payments[currentMonth];
-        if (payment && payment.xoutstanding === 0) stats.paid += 1;
+        if (payment && payment.monthly_outstanding === 0) stats.paid += 1;
         else stats.due += 1;
         return stats;
       },
@@ -630,11 +630,11 @@ const usPayment = (() => {
 
     rows.forEach((student) => {
       const payment = student.payments[currentMonth];
-      if (payment && payment.xoutstanding === 0) paid += 1;
+      if (payment && payment.monthly_outstanding === 0) paid += 1;
       else outstanding += 1;
       outstandingTotal += allMonths
         .filter((month) => month <= currentMonth)
-        .reduce((totalOut, month) => totalOut + (student.payments[month] ? student.payments[month].xoutstanding : 0), 0);
+        .reduce((totalOut, month) => totalOut + (student.payments[month] ? student.payments[month].monthly_outstanding : 0), 0);
       dendaTotal += calcDenda(getOverdueCount(student, currentMonth));
       if (Object.values(student.payments).some((item) => item.payment_date && String(item.payment_date).slice(0, 10) === today)) paidToday += 1;
     });
@@ -659,7 +659,7 @@ const usPayment = (() => {
     const currentMonth = allMonths[activeMonthIdx] || month;
     const totalOutstanding = allMonths
       .filter((item) => item <= currentMonth)
-      .reduce((total, item) => total + (student.payments[item] ? student.payments[item].xoutstanding : 0), 0);
+      .reduce((total, item) => total + (student.payments[item] ? student.payments[item].monthly_outstanding : 0), 0);
     const overdue = getOverdueCount(student, currentMonth);
     const denda = calcDenda(overdue);
     const status = getPaymentStatus(payment);
@@ -674,7 +674,7 @@ const usPayment = (() => {
     for (const m of allMonths) {
       if (m < DENDA_START_PERIOD || m > cutM || m > currentMonth) continue;
       const p = student.payments[m];
-      if (p && p.xoutstanding > 0) {
+      if (p && p.monthly_outstanding > 0) {
         streakC++;
         steps.push({ month: m, step: streakC });
       } else {
@@ -731,8 +731,8 @@ const usPayment = (() => {
     const denda = calcDenda(overdue);
     const totalOutstanding = allMonths
       .filter((item) => item <= month)
-      .reduce((total, item) => total + (student.payments[item] ? student.payments[item].xoutstanding : 0), 0);
-    const monthsDue = allMonths.filter((item) => item <= month && student.payments[item] && student.payments[item].xoutstanding > 0).length;
+      .reduce((total, item) => total + (student.payments[item] ? student.payments[item].monthly_outstanding : 0), 0);
+    const monthsDue = allMonths.filter((item) => item <= month && student.payments[item] && student.payments[item].monthly_outstanding > 0).length;
     let text = `Mohon segera melakukan pembayaran Uang Sekolah atas nama ${student.name} dengan detail sebagai berikut:\n`;
     text += `1. Total Tagihan : ${fmtIDR(totalOutstanding)}\n`;
     text += `2. Jumlah Bulan : ${monthsDue} bulan\n`;
@@ -761,7 +761,7 @@ const usPayment = (() => {
       .filter((student) => {
         if (student.ket && /^PEG/i.test(student.ket)) return false;
         const payment = student.payments[currentMonth];
-        return !payment || payment.xoutstanding > 0;
+        return !payment || payment.monthly_outstanding > 0;
       })
       .sort((a, b) => sortClasses(a.class, b.class) || a.name.localeCompare(b.name));
     const text = rows.length ? rows.map((student, index) => `${index + 1}. ${student.class} - ${student.name}`).join("\n") : "Tidak ada tagihan bulan ini";
@@ -810,10 +810,10 @@ const usPayment = (() => {
         const payment = student.payments[currentMonth];
         const totalOutstanding = allMonths
           .filter((month) => month <= currentMonth)
-          .reduce((total, month) => total + (student.payments[month] ? student.payments[month].xoutstanding : 0), 0);
+          .reduce((total, month) => total + (student.payments[month] ? student.payments[month].monthly_outstanding : 0), 0);
         
         const monthsDue = allMonths.filter((month) => {
-          return month <= currentMonth && student.payments[month] && student.payments[month].xoutstanding > 0;
+          return month <= currentMonth && student.payments[month] && student.payments[month].monthly_outstanding > 0;
         }).length;
         
         const overdue = getOverdueCount(student, currentMonth);
@@ -821,7 +821,7 @@ const usPayment = (() => {
         
         // Build status string with payment details
         let statusText = "";
-        if (payment && payment.xoutstanding === 0) {
+        if (payment && payment.monthly_outstanding === 0) {
           // Paid - show payment date and method
           const paymentDate = payment.payment_date ? String(payment.payment_date).slice(0, 16).replace("T", " ") : "";
           const paymentDesc = payment.payment_description || "";
@@ -830,7 +830,7 @@ const usPayment = (() => {
           if (paymentDate) parts.push(paymentDate);
           if (paymentDesc) parts.push(paymentDesc);
           statusText = parts.join(" | ");
-        } else if (payment && payment.xused > 0) {
+        } else if (payment && payment.allocated_amount > 0) {
           statusText = "Partial";
         } else {
           statusText = "Unpaid";
